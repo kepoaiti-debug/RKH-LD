@@ -1,0 +1,171 @@
+<!doctype html>
+<html lang="id">
+<head>
+  <meta charset="utf-8">
+  <meta name="viewport" content="width=device-width,initial-scale=1">
+  <title>RKH dan Realisasi</title>
+  <style>
+    :root{--teal:#0b5f66;--yellow:#fdb32b;--cream:#e6f4f6;--red:#b3261e;--ink:#17383b}
+    *{box-sizing:border-box}body{margin:0;font:15px/1.45 "Segoe UI",sans-serif;color:var(--ink);background:#fff}
+    header{background:var(--teal);color:#fff;padding:24px 16px 70px}main{max-width:1100px;margin:-48px auto 40px;padding:0 16px}
+    h1,h2{margin:0;font-family:"Arial Narrow",sans-serif}header p{margin:6px 0 0;color:#dceff1}
+    .card{background:#fff;border:1px solid #c9dcdf;border-radius:10px;padding:20px;margin-bottom:24px;box-shadow:0 3px 12px #0b5f6612}
+    .grid{display:grid;grid-template-columns:repeat(4,minmax(0,1fr));gap:12px}.grid3{grid-template-columns:repeat(3,minmax(0,1fr))}
+    label{display:block;font-size:13px;font-weight:700;margin-bottom:4px;color:#4c6467}
+    input,select,textarea,button{width:100%;min-height:44px;border:1px solid #b9d1d4;border-radius:6px;padding:8px 10px;font:inherit;color:inherit;background:#fff}
+    textarea{resize:vertical}.full{grid-column:1/-1}.row{background:var(--cream);border-radius:8px;padding:14px;margin-top:12px}
+    .rowhead{display:flex;justify-content:space-between;align-items:center;margin-bottom:10px}.rowhead b{font-size:17px}
+    button{width:auto;padding:8px 14px;cursor:pointer;font-weight:700}button.primary{background:var(--teal);color:#fff;border-color:var(--teal)}button.danger{color:var(--red);background:transparent;border-color:#e7b9b5}
+    .actions{display:flex;flex-wrap:wrap;gap:8px;margin-top:16px}.actions>*{flex:0 0 auto}
+    table{width:100%;border-collapse:collapse;margin-top:10px}th,td{padding:8px;border-bottom:1px solid #d7e5e7;text-align:left;vertical-align:top}
+    th{background:var(--cream)}.meta{color:#4c6467}.empty{text-align:center;padding:30px;background:var(--cream);border-radius:8px}
+    .item{border-top:2px solid var(--teal);padding:16px 0}.itemhead{display:flex;justify-content:space-between;gap:12px}.itemhead p{margin:4px 0;color:#4c6467}
+    .badge{display:inline-block;padding:4px 8px;border-radius:20px;background:var(--cream);font-size:12px;font-weight:700}
+    @media(max-width:760px){.grid,.grid3{grid-template-columns:1fr}.itemhead{display:block}.actions button{width:100%}}
+  </style>
+</head>
+<body>
+<header><div style="max-width:1100px;margin:auto"><h1>RKH dan realisasi</h1><p>Rencana kerja harian kebun dan pencatatan realisasi.</p></div></header>
+<main>
+  <section class="card">
+    <h2 id="formTitle">RKH baru</h2>
+    <div class="grid" style="margin-top:14px">
+      <div><label>Tanggal</label><input id="date" type="date"></div>
+      <div><label>Asisten lapangan</label><input id="fieldAssistant" list="fieldNames"></div>
+      <div><label>Asisten kepala</label><input id="headAssistant" list="headNames"></div>
+      <div><label>Pencarian nama</label><input id="quickSearch" type="search" placeholder="Cari data tersimpan"></div>
+    </div>
+    <datalist id="fieldNames"></datalist><datalist id="headNames"></datalist>
+    <div id="rows"></div>
+    <div class="actions">
+      <button type="button" id="addRow">Tambah kegiatan</button>
+      <button type="button" class="primary" id="save">Simpan RKH</button>
+      <button type="button" id="reset">Kosongkan</button>
+    </div>
+  </section>
+
+  <section>
+    <div style="display:flex;justify-content:space-between;align-items:center;gap:12px">
+      <h2>Rekap RKH</h2>
+      <div class="actions" style="margin:0"><button type="button" id="exportCsv">Unduh CSV</button></div>
+    </div>
+    <div id="records"></div>
+  </section>
+</main>
+
+<script>
+const $=id=>document.getElementById(id);
+const KEY='rkh-ld-data';
+let records=JSON.parse(localStorage.getItem(KEY)||'[]');
+let editingId=null, isReal=false;
+const blank=()=>({location:'',activity:'',hk:'',tools:'',unit:'',realHk:'',realTools:'',realUnit:'',note:''});
+let draft={date:'',field:'',head:'',rows:[blank()]};
+
+function escapeHtml(v=''){return String(v).replace(/[&<>"']/g,c=>({'&':'&amp;','<':'&lt;','>':'&gt;','"':'&quot;',"'":"&#39;"}[c]))}
+function num(v){const n=parseFloat(String(v??'').replace(',','.'));return Number.isFinite(n)?n:0}
+function fmt(n){return new Intl.NumberFormat('id-ID',{maximumFractionDigits:2}).format(n)}
+function isoDate(d){return d.toISOString().slice(0,10)}
+function dateText(s){const d=new Date(s+'T00:00:00');return d.toLocaleDateString('id-ID',{weekday:'long',day:'numeric',month:'long',year:'numeric'})}
+
+function renderRows(){
+  $('rows').innerHTML=draft.rows.map((r,i)=>`
+    <div class="row">
+      <div class="rowhead"><b>Kegiatan ${i+1}</b>${draft.rows.length>1?`<button type="button" class="danger" data-remove="${i}">Hapus</button>`:''}</div>
+      <div class="grid">
+        <div><label>Lokasi kerja</label><input data-k="location" data-i="${i}" value="${escapeHtml(r.location)}"></div>
+        <div><label>Kegiatan</label><input data-k="activity" data-i="${i}" value="${escapeHtml(r.activity)}"></div>
+        <div><label>Jumlah HK</label><input data-k="hk" data-i="${i}" inputmode="decimal" value="${escapeHtml(r.hk)}"></div>
+        <div><label>Alat</label><input data-k="tools" data-i="${i}" value="${escapeHtml(r.tools)}"></div>
+        <div class="full"><label>Unit breakdown</label><input data-k="unit" data-i="${i}" value="${escapeHtml(r.unit)}"></div>
+        ${isReal?`
+        <div><label>Realisasi HK</label><input data-k="realHk" data-i="${i}" inputmode="decimal" value="${escapeHtml(r.realHk)}"></div>
+        <div><label>Realisasi alat</label><input data-k="realTools" data-i="${i}" value="${escapeHtml(r.realTools)}"></div>
+        <div><label>Realisasi unit breakdown</label><input data-k="realUnit" data-i="${i}" value="${escapeHtml(r.realUnit)}"></div>
+        <div><label>Keterangan</label><input data-k="note" data-i="${i}" value="${escapeHtml(r.note)}"></div>`:''}
+      </div>
+    </div>`).join('');
+}
+
+function syncForm(){
+  $('date').value=draft.date;$('fieldAssistant').value=draft.field;$('headAssistant').value=draft.head;
+  $('formTitle').textContent=isReal?'Isi realisasi':editingId?'Ubah RKH':'RKH baru';
+  $('save').textContent=isReal?'Simpan realisasi':editingId?'Simpan perubahan':'Simpan RKH';
+  renderRows();renderRecords();
+}
+
+$('rows').addEventListener('input',e=>{
+  if(!e.target.dataset.k)return;
+  draft.rows[+e.target.dataset.i][e.target.dataset.k]=e.target.value;
+});
+$('rows').addEventListener('click',e=>{
+  if(e.target.dataset.remove===undefined)return;
+  draft.rows.splice(+e.target.dataset.remove,1);renderRows();
+});
+$('addRow').onclick=()=>{draft.rows.push(blank());renderRows()};
+$('reset').onclick=()=>{editingId=null;isReal=false;draft={date:isoDate(new Date()),field:'',head:'',rows:[blank()]};syncForm()};
+
+$('save').onclick=()=>{
+  draft.date=$('date').value;draft.field=$('fieldAssistant').value.trim();draft.head=$('headAssistant').value.trim();
+  if(!draft.date||!draft.field||!draft.head){alert('Lengkapi tanggal, asisten lapangan, dan asisten kepala.');return}
+  const rows=draft.rows.map(r=>({location:r.location.trim(),activity:r.activity.trim(),hk:num(r.hk),tools:r.tools.trim(),unit:r.unit.trim(),
+    realHk:r.realHk===''?'':num(r.realHk),realTools:r.realTools.trim(),realUnit:r.realUnit.trim(),note:r.note.trim()}))
+    .filter(r=>r.location||r.activity||r.hk||r.tools||r.unit);
+  if(!rows.length||rows.some(r=>!r.location||!r.activity)){alert('Setiap kegiatan wajib berisi lokasi kerja, kegiatan, dan HK.');return}
+  const now=Date.now();
+  if(editingId){const i=records.findIndex(r=>r.id===editingId);if(i>=0)records[i]={...records[i],date:draft.date,field:draft.field,head:draft.head,rows,updated:now}}
+  else records.push({id:String(now),date:draft.date,field:draft.field,head:draft.head,rows,created:now,updated:now});
+  localStorage.setItem(KEY,JSON.stringify(records));
+  editingId=null;isReal=false;draft={date:isoDate(new Date()),field:'',head:'',rows:[blank()]};syncForm();
+};
+
+function renderRecords(){
+  const q=$('quickSearch').value.toLowerText();
+  const filtered=[...records].sort((a,b)=>b.date.localeCompare(a.date)).filter(r=>
+    !q||[r.field,r.head,r.date,...r.rows.flatMap(x=>[x.location,x.activity,x.tools,x.unit])].join(' ').toLowerCase().includes(q));
+  $('records').innerHTML=filtered.length?filtered.map(r=>`
+    <article class="item">
+      <div class="itemhead">
+        <div><b>${escapeHtml(dateText(r.date))}</b><p>Lapangan: ${escapeHtml(r.field)} · Kepala: ${escapeHtml(r.head)}</p></div>
+        <div class="actions" style="margin:0">
+          <button type="button" data-real="${r.id}">${r.rows.some(x=>x.realHk!=='')?'Ubah realisasi':'Isi realisasi'}</button>
+          <button type="button" data-edit="${r.id}">Ubah RKH</button>
+          <button type="button" class="danger" data-delete="${r.id}">Hapus</button>
+        </div>
+      </div>
+      ${r.rows.map(x=>`
+        <div class="row">
+          <b>${escapeHtml(x.activity)}</b> <span class="meta">di ${escapeHtml(x.location)}</span>
+          <table><thead><tr><th></th><th>HK</th><th>Alat</th><th>Unit breakdown</th></tr></thead>
+          <tbody><tr><th>RKH</th><td>${fmt(x.hk)}</td><td>${escapeHtml(x.tools||'-')}</td><td>${escapeHtml(x.unit||'-')}</td></tr>
+          ${x.realHk!==''?`<tr><th>Realisasi</th><td>${fmt(x.realHk)}</td><td>${escapeHtml(x.realTools||'-')}</td><td>${escapeHtml(x.realUnit||'-')}</td></tr>`:''}</tbody></table>
+          ${x.note?`<p><b>Keterangan:</b> ${escapeHtml(x.note)}</p>`:''}
+        </div>`).join('')}
+    </article>`).join(''):`<div class="empty">Belum ada RKH tersimpan.</div>`;
+  const names=[...new Set(records.map(r=>r.field))];$('fieldNames').innerHTML=names.map(v=>`<option value="${escapeHtml(v)}"></option>`).join('');
+  const heads=[...new Set(records.map(r=>r.head))];$('headNames').innerHTML=heads.map(v=>`<option value="${escapeHtml(v)}"></option>`).join('');
+}
+String.prototype.toLowerText=function(){return this.trim().toLowerCase()};
+$('quickSearch').addEventListener('input',renderRecords);
+$('records').addEventListener('click',e=>{
+  const real=e.target.dataset.real,edit=e.target.dataset.edit,del=e.target.dataset.delete;
+  const id=real||edit||del;if(!id)return;
+  const r=records.find(x=>x.id===id);if(!r)return;
+  if(del){if(confirm('Hapus RKH ini?')){records=records.filter(x=>x.id!==id);localStorage.setItem(KEY,JSON.stringify(records));renderRecords()}return}
+  editingId=id;isReal=!!real;
+  draft={date:r.date,field:r.field,head:r.head,rows:r.rows.map(x=>({...blank(),location:x.location,activity:x.activity,hk:String(x.hk),tools:x.tools,unit:x.unit,
+    realHk:x.realHk===''?'':String(x.realHk),realTools:x.realTools,realUnit:x.realUnit,note:x.note}))};syncForm();
+  document.querySelector('main').scrollIntoView({behavior:'smooth'});
+});
+
+$('exportCsv').onclick=()=>{
+  const rows=[['Tanggal','Asisten Lapangan','Asisten Kepala','Lokasi Kerja','Kegiatan','HK RKH','Alat RKH','Unit RKH','HK Realisasi','Alat Realisasi','Unit Realisasi','Keterangan']];
+  records.forEach(r=>r.rows.forEach(x=>rows.push([r.date,r.field,r.head,x.location,x.activity,x.hk,x.tools,x.unit,x.realHk===''?'':x.realHk,x.realTools,x.realUnit,x.note])));
+  const csv=rows.map(row=>row.map(v=>'"'+String(v??'').replace(/"/g,'""')+'"').join(';')).join('\n');
+  const blob=new Blob(['\ufeff'+csv],{type:'text/csv;charset=utf-8'}),a=document.createElement('a');
+  a.href=URL.createObjectURL(blob);a.download='RKH-dan-realisasi.csv';a.click();URL.revokeObjectURL(a.href);
+};
+
+draft.date=isoDate(new Date());syncForm();
+</script>
+</body>
+</html>
